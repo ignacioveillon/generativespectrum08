@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Generative Harmonic System</title>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  padding: 10px;
+}
+
+.oscillator {
+  border: 1px solid #ccc;
+  padding: 8px;
+  margin-bottom: 6px;
+}
+
+.slider {
+  width: 100%;
+}
+
+button {
+  margin-top: 10px;
+  padding: 8px 14px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="oscillators"></div>
+<button id="start">Start Generative System</button>
+
+<script>
+let audioContext;
+let masterGain;
+
+const FUNDAMENTAL = 32.703;   // C1
+const NUM_OSC = 32;
+
+const oscillators = [];
+const gains = [];
+const ui = [];
+const timers = [];
+
+/* ================= INIT ================= */
+
+function initAudio() {
+  if (audioContext) return;
+
+  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioContext.createGain();
+  masterGain.gain.value = 0.25;
+  masterGain.connect(audioContext.destination);
+
+  createOscillators();
+}
+
+/* ================= OSCILLATORS ================= */
+
+function createOscillators() {
+  const container = document.getElementById("oscillators");
+  container.innerHTML = "";
+
+  /* 🔒 coherencia de fase absoluta */
+  const t0 = audioContext.currentTime + 0.1;
+
+  for (let i = 0; i < NUM_OSC; i++) {
+    const osc = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+
+    osc.type = "sine";
+    osc.frequency.value = FUNDAMENTAL * (i + 1);
+    gain.gain.value = 0;
+
+    osc.connect(gain);
+    gain.connect(masterGain);
+    osc.start(t0);
+
+    oscillators.push(osc);
+    gains.push(gain);
+    timers.push([]);
+
+    /* ===== UI ===== */
+    const box = document.createElement("div");
+    box.className = "oscillator";
+
+    const label = document.createElement("div");
+    label.textContent = `Oscillator ${i + 1} Amplitude = 0.000`;
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = 0;
+    slider.max = 0.25;
+    slider.step = 0.001;
+    slider.value = 0;
+    slider.className = "slider";
+
+    slider.oninput = () => {
+      gain.gain.cancelScheduledValues(audioContext.currentTime);
+      gain.gain.setValueAtTime(+slider.value, audioContext.currentTime);
+    };
+
+    box.appendChild(label);
+    box.appendChild(slider);
+    container.appendChild(box);
+
+    ui.push({ label, slider });
+
+    /* sync gain → UI */
+    (function update() {
+      const v = gain.gain.value;
+      label.textContent = `Oscillator ${i + 1} Amplitude = ${v.toFixed(3)}`;
+      if (document.activeElement !== slider) {
+        slider.value = v.toFixed(3);
+      }
+      requestAnimationFrame(update);
+    })();
+  }
+}
+
+/* ================= GENERATIVE ENVELOPE ================= */
+
+function clearTimers(i) {
+  timers[i].forEach(clearTimeout);
+  timers[i] = [];
+}
+
+function startEnvelope(i) {
+  clearTimers(i);
+
+  const gain = gains[i];
+  const amp = 0.25 / (i + 1);
+  const now = audioContext.currentTime;
+
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(amp, now + 4);
+  gain.gain.linearRampToValueAtTime(0, now + 8);
+
+  const silence = Math.floor(Math.random() * 8) + 1;
+
+  timers[i].push(setTimeout(() => {
+    startEnvelope(i);
+  }, (8 + silence) * 1000));
+}
+
+/* ================= START SYSTEM ================= */
+
+function startSystem() {
+  initAudio();
+
+  for (let i = 0; i < NUM_OSC; i++) {
+    const startNow = Math.random() < 0.5;
+
+    if (startNow) {
+      startEnvelope(i);
+    } else {
+      const delay = Math.floor(Math.random() * 8) + 1;
+      timers[i].push(setTimeout(() => startEnvelope(i), delay * 1000));
+    }
+  }
+}
+
+document.getElementById("start").onclick = startSystem;
+</script>
+
+</body>
+</html>
